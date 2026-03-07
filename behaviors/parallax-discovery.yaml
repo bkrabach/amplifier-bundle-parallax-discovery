@@ -1,0 +1,83 @@
+bundle:
+  name: parallax-discovery-behavior
+  version: 0.1.0
+  description: |
+    Multi-agent deep investigation methodology with specialized agents,
+    interactive modes, and a methodology skills library.
+
+    Provides 5 agents:
+    - code-tracer: Traces HOW things work — execution paths, LSP navigation, file:line evidence
+    - behavior-observer: Catalogs WHAT exists — 10+ instances, quantified patterns, reality vs. docs
+    - integration-mapper: Maps WHERE things connect — cross-boundary analysis, composition effects
+    - lead-investigator: Reconciles findings — cross-cutting insights, discrepancy tracking, wave planning
+    - antagonist: Adversarial tester — execution-based falsification, test scripts, claim stress testing
+
+    Provides 4 interactive modes:
+    - discovery: Wave 1 — broad triplicate team exploration, cast a wide net
+    - verification: Wave 2 — focused code-level deep dives, file:line evidence required
+    - adversarial: Wave 3 — execution-based challenges, write tests, run code, prove or disprove
+    - synthesis: Final — reconcile all waves into a coherent context transfer package
+
+    Core principles:
+    - Multi-perspective: Every topic gets 3 independent agents with fresh context (context_depth="none")
+    - Progressive depth: Discovery → Verification → Adversarial → Synthesis
+    - Execution evidence: Code reading identifies mechanisms; execution proves impact
+    - Discrepancies are information: Track them, investigate them, never reconcile by fiat
+
+    Compose onto your bundle for the Parallax Discovery methodology.
+
+# Explicit dependency on the modes behavior for namespace resolution
+# (modes:context/modes-instructions.md needs the "modes" namespace registered)
+# NOTE: Include the behavior, NOT the full bundle — the full bundle transitively
+# includes foundation, which overrides session.orchestrator to loop-streaming.
+includes:
+  - bundle: git+https://github.com/microsoft/amplifier-bundle-modes@main#subdirectory=behaviors/modes.yaml
+
+# Mode hook to discover parallax modes (discovery, verification, adversarial, synthesis)
+# NOTE: Deep merge replaces lists rather than concatenating them. If composing
+# parallax-discovery with another behavior that also mounts hooks-mode (e.g.,
+# superpowers), one behavior's search_paths will win and the other will be lost.
+# This is a known limitation of the current deep_merge implementation. Each
+# behavior is designed self-contained. A wrapper bundle that needs both must
+# declare all desired search_paths together in a single hooks-mode stanza.
+hooks:
+  - module: hooks-mode
+    source: git+https://github.com/microsoft/amplifier-bundle-modes@main#subdirectory=modules/hooks-mode
+    config:
+      search_paths:
+        - "@parallax-discovery:modes"
+
+# Mode tool for programmatic mode transitions (agents can request mode changes)
+# Skills tool for discoverable methodology knowledge (parallax-methodology skill)
+# NOTE: tool-skills config.skills is also list-typed and subject to the same
+# deep_merge replacement behavior. This behavior declares only its own skills.
+# A wrapper bundle composing parallax-discovery with superpowers must declare
+# all desired skill paths together in a single tool-skills stanza.
+tools:
+  - module: tool-mode
+    source: git+https://github.com/microsoft/amplifier-bundle-modes@main#subdirectory=modules/tool-mode
+    config:
+      gate_policy: "warn"
+  - module: tool-skills
+    source: git+https://github.com/microsoft/amplifier-module-tool-skills@main
+    config:
+      skills:
+        - "@parallax-discovery:skills"
+
+agents:
+  include:
+    - parallax-discovery:code-tracer
+    - parallax-discovery:behavior-observer
+    - parallax-discovery:integration-mapper
+    - parallax-discovery:lead-investigator
+    - parallax-discovery:antagonist
+
+# Root context: lean awareness — methodology overview and mode system instructions.
+# The detailed reference files (triplicate-pattern.md, artifact-strategy.md,
+# wave-protocol.md) are agent-facing documentation, already @-mentioned in each
+# agent's own instructions. They load only when an agent is spawned (context sink
+# pattern), not in every root session.
+context:
+  include:
+    - parallax-discovery:context/methodology.md
+    - modes:context/modes-instructions.md
