@@ -1,0 +1,371 @@
+# Parallax Discovery — Multi-Wave Investigation Orchestrator
+# Orchestrates a complete Parallax Discovery investigation through 4 waves
+# with human approval gates between each wave for course correction.
+#
+# Usage:
+#   amplifier run "execute parallax-discovery:recipes/parallax-discovery.yaml with target='Amplifier ecosystem' target_dir='/path/to/target' topics='[\"skills mechanism\", \"recipes mechanism\", \"hooks mechanism\"]'"
+#
+# Waves:
+#   1. Discovery    — triplicate teams explore all topics (3 agents × N topics)
+#   2. Verification  — focused experts resolve discrepancies from wave 1
+#   3. Adversarial   — antagonist agents challenge claims with execution evidence
+#   4. Synthesis     — produce final deliverable set (context transfer package)
+#
+# Approval Gates (3):
+#   1. After discovery    — review discrepancies, steer verification focus
+#   2. After verification — review resolutions, steer adversarial challenges
+#   3. After adversarial  — review results, proceed to synthesis
+#
+# Between waves, the lead-investigator reconciles findings and the user
+# steers via approval gate messages. Approval messages can include:
+#   - Additional topics to investigate
+#   - Topics to skip or deprioritize
+#   - Changed priorities or focus areas
+#   - Instructions to skip a wave ("proceed directly to synthesis")
+
+name: "parallax-discovery"
+description: "Multi-wave deep investigation with triplicate teams, verification, adversarial testing, and synthesis"
+version: "1.0.0"
+author: "Parallax Discovery Bundle"
+tags: ["investigation", "parallax-discovery", "multi-agent", "deep-investigation", "orchestration"]
+
+recursion:
+  max_depth: 3
+  max_total_steps: 200
+
+rate_limiting:
+  max_concurrent_llm: 5
+  min_delay_ms: 500
+
+context:
+  target: ""              # Required: description of what's being investigated
+  target_dir: ""          # Required: path to the system being investigated
+  topics: []              # Required: list of initial investigation topics
+  investigation_dir: ""   # Optional: workspace path (default: {{target_dir}}/.investigation)
+  _approval_message: ""   # Populated by engine when user approves with steering input
+
+stages:
+  # ==========================================================================
+  # STAGE 1: Setup
+  # Create investigation workspace and verify the target is accessible.
+  # ==========================================================================
+  - name: "setup"
+    steps:
+      # Resolve default investigation_dir if not provided
+      - id: "resolve-paths"
+        type: "bash"
+        command: |
+          TARGET_DIR="{{target_dir}}"
+          INV_DIR="{{investigation_dir}}"
+          if [ -z "$INV_DIR" ]; then
+            INV_DIR="${TARGET_DIR}/.investigation"
+          fi
+          echo "{\"investigation_dir\": \"${INV_DIR}\", \"target_dir\": \"${TARGET_DIR}\"}"
+        output: "paths"
+        parse_json: true
+
+      # Create investigation workspace directory structure
+      - id: "create-workspace"
+        type: "bash"
+        command: |
+          INV="{{paths.investigation_dir}}"
+          mkdir -p "${INV}/wave-1-discovery"
+          mkdir -p "${INV}/wave-2-verification"
+          mkdir -p "${INV}/wave-3-adversarial"
+          mkdir -p "${INV}/final"
+
+          cat > "${INV}/manifest.md" << EOF
+          # Parallax Discovery Investigation
+
+          **Target:** {{target}}
+          **Target Directory:** {{paths.target_dir}}
+          **Created:** $(date -Iseconds)
+
+          ## Waves
+          - wave-1-discovery/
+          - wave-2-verification/
+          - wave-3-adversarial/
+          - final/
+          EOF
+
+          echo "Investigation workspace created at ${INV}"
+        output: "workspace_result"
+
+      # Verify target directory exists and contains source code
+      - id: "verify-target"
+        type: "bash"
+        command: |
+          if [ ! -d "{{paths.target_dir}}" ]; then
+            echo "ERROR: Target directory not found: {{paths.target_dir}}"
+            echo "Ensure the target repository is cloned locally before running."
+            exit 1
+          fi
+
+          FILE_COUNT=$(find "{{paths.target_dir}}" -type f \
+            \( -name "*.py" -o -name "*.rs" -o -name "*.ts" -o -name "*.js" \
+               -o -name "*.go" -o -name "*.yaml" -o -name "*.md" \) \
+            2>/dev/null | head -1000 | wc -l)
+
+          echo "Target verified: {{paths.target_dir}} (${FILE_COUNT} source files found)"
+        output: "target_status"
+
+      # Present setup summary
+      - id: "setup-summary"
+        type: "bash"
+        command: |
+          echo "============================================"
+          echo "  PARALLAX DISCOVERY — INVESTIGATION READY"
+          echo "============================================"
+          echo ""
+          echo "  Target:      {{target}}"
+          echo "  Target Dir:  {{paths.target_dir}}"
+          echo "  Workspace:   {{paths.investigation_dir}}"
+          echo "  Topics:      {{topics}}"
+          echo ""
+          echo "  {{target_status}}"
+          echo ""
+          echo "============================================"
+        output: "setup_summary"
+
+  # ==========================================================================
+  # STAGE 2: Discovery
+  # Dispatch triplicate teams (code-tracer + behavior-observer +
+  # integration-mapper) for each topic. Lead investigator reconciles.
+  # ==========================================================================
+  - name: "discovery"
+    steps:
+      - id: "run-discovery"
+        type: "recipe"
+        recipe: "parallax-wave.yaml"
+        context:
+          wave_name: "discovery"
+          topics: "{{topics}}"
+          investigation_dir: "{{paths.investigation_dir}}"
+          target_dir: "{{paths.target_dir}}"
+          wave_dir: "{{paths.investigation_dir}}/wave-1-discovery"
+        output: "discovery_result"
+        timeout: 7200
+
+    # APPROVAL GATE 1: User reviews discovery findings and steers Wave 2
+    approval:
+      prompt: |
+        ## Wave 1: Discovery Complete
+
+        Triplicate teams have investigated all topics and the lead investigator
+        has reconciled the findings.
+
+        **Reconciliation:** {{paths.investigation_dir}}/wave-1-discovery/foreman-notes/reconciliation.md
+
+        ### What to Review
+        - Read the reconciliation document for discrepancies and cross-cutting insights
+        - Note which discrepancies are HIGH priority (affect design decisions)
+        - Consider whether any topics should be added or removed for Wave 2
+
+        ### Steering Wave 2 (Verification)
+        When you **APPROVE**, include steering input in your message:
+        - Which discrepancies to prioritize
+        - Any new topics or unknowns to add
+        - Any topics to skip
+        - Whether any discrepancies need triplicate teams instead of a single expert
+
+        Example: "Focus on D-01 and D-03. Skip D-05 (low priority). Also investigate the template variable syntax interaction."
+
+        **APPROVE** to proceed to verification wave.
+        **DENY** to stop the investigation.
+
+  # ==========================================================================
+  # STAGE 3: Verification
+  # The lead investigator reads Wave 1 reconciliation + user steering to
+  # produce the verification topic list. Then the wave sub-recipe dispatches
+  # focused experts per discrepancy.
+  # ==========================================================================
+  - name: "verification"
+    steps:
+      # Plan verification: extract discrepancies + apply user steering
+      - id: "plan-verification"
+        agent: "parallax-discovery:lead-investigator"
+        prompt: |
+          Plan the verification wave (Wave 2) for this Parallax Discovery investigation.
+
+          **Wave 1 reconciliation:** Read {{paths.investigation_dir}}/wave-1-discovery/foreman-notes/reconciliation.md
+          **User's steering input:** {{_approval_message}}
+          **Target system:** {{paths.target_dir}}
+
+          Based on the Wave 1 reconciliation and the user's steering:
+
+          1. Read the full reconciliation document
+          2. Extract all discrepancies and unknowns
+          3. Apply the user's steering (priorities, additions, removals)
+          4. Produce a JSON array of verification topics
+
+          Each topic should be a descriptive string that tells a verification agent exactly
+          what to investigate. Include the discrepancy ID where applicable.
+
+          Example:
+          ["D-01: Resolve whether mode activation changes agent resolution — trace mode_set through to agent dispatch", "D-03: Determine actual template variable syntax precedence", "U-02: Investigate hook execution ordering"]
+
+          Output ONLY the JSON array. No prose, no markdown wrapping — just the array.
+        output: "verification_topics"
+        parse_json: true
+        timeout: 600
+
+      # Run verification wave
+      - id: "run-verification"
+        type: "recipe"
+        recipe: "parallax-wave.yaml"
+        context:
+          wave_name: "verification"
+          topics: "{{verification_topics}}"
+          investigation_dir: "{{paths.investigation_dir}}"
+          target_dir: "{{paths.target_dir}}"
+          wave_dir: "{{paths.investigation_dir}}/wave-2-verification"
+        output: "verification_result"
+        timeout: 7200
+
+    # APPROVAL GATE 2: User reviews verification results and steers Wave 3
+    approval:
+      prompt: |
+        ## Wave 2: Verification Complete
+
+        Focused experts have investigated each discrepancy and the lead investigator
+        has reconciled the results.
+
+        **Reconciliation:** {{paths.investigation_dir}}/wave-2-verification/foreman-notes/reconciliation.md
+
+        ### What to Review
+        - Which discrepancies were RESOLVED vs UNRESOLVED?
+        - Are there claims that need execution-based testing (adversarial wave)?
+        - Are the remaining uncertainties important enough to warrant Wave 3?
+
+        ### Steering Wave 3 (Adversarial)
+        When you **APPROVE**, include steering input:
+        - Which claims to challenge with execution-based testing
+        - Any quantitative claims to verify by measurement
+        - Whether to skip Wave 3 and proceed directly to synthesis
+
+        Example: "Challenge the deep_merge list replacement claim and the token budget estimates. Skip adversarial testing on hook ordering — code evidence was sufficient."
+
+        **APPROVE** to proceed to adversarial wave.
+        **DENY** to stop the investigation.
+
+  # ==========================================================================
+  # STAGE 4: Adversarial
+  # The lead investigator reads Wave 2 reconciliation + user steering to
+  # select claims for adversarial challenge. Antagonist agents attempt to
+  # disprove each claim through execution-based evidence.
+  # ==========================================================================
+  - name: "adversarial"
+    steps:
+      # Plan adversarial: select claims to challenge
+      - id: "plan-adversarial"
+        agent: "parallax-discovery:lead-investigator"
+        prompt: |
+          Plan the adversarial wave (Wave 3) for this Parallax Discovery investigation.
+
+          **Wave 1 reconciliation:** {{paths.investigation_dir}}/wave-1-discovery/foreman-notes/reconciliation.md
+          **Wave 2 reconciliation:** {{paths.investigation_dir}}/wave-2-verification/foreman-notes/reconciliation.md
+          **User's steering input:** {{_approval_message}}
+          **Target system:** {{paths.target_dir}}
+
+          Based on the consolidated findings and the user's steering:
+
+          1. Read both reconciliation documents
+          2. Identify the highest-confidence claims that would benefit from execution-based testing
+          3. Apply the user's steering (which claims to challenge, what to skip)
+          4. Produce a JSON array of adversarial challenges
+
+          Each challenge should be a specific, falsifiable claim that an antagonist agent
+          can attempt to disprove through execution.
+
+          Example:
+          ["deep_merge silently replaces lists instead of merging them — test with real bundle compositions", "Progressive reveal keeps context under 25K tokens — measure actual counts", "Self-delegation provides cognitive isolation — test for shared state leaks"]
+
+          Output ONLY the JSON array. No prose, no markdown wrapping — just the array.
+        output: "adversarial_topics"
+        parse_json: true
+        timeout: 600
+
+      # Run adversarial wave
+      - id: "run-adversarial"
+        type: "recipe"
+        recipe: "parallax-wave.yaml"
+        context:
+          wave_name: "adversarial"
+          topics: "{{adversarial_topics}}"
+          investigation_dir: "{{paths.investigation_dir}}"
+          target_dir: "{{paths.target_dir}}"
+          wave_dir: "{{paths.investigation_dir}}/wave-3-adversarial"
+        output: "adversarial_result"
+        timeout: 7200
+
+    # APPROVAL GATE 3: User reviews adversarial results before synthesis
+    approval:
+      prompt: |
+        ## Wave 3: Adversarial Testing Complete
+
+        Antagonist agents have challenged claims with execution-based evidence
+        and the lead investigator has reconciled the results.
+
+        **Reconciliation:** {{paths.investigation_dir}}/wave-3-adversarial/foreman-notes/reconciliation.md
+
+        ### What to Review
+        - Which claims were CONFIRMED by execution evidence?
+        - Which claims were REFUTED or CORRECTED?
+        - Are the corrected findings significant enough to change conclusions?
+
+        ### Proceeding to Synthesis
+        The next stage produces the final deliverable set — a context transfer package
+        that captures everything this investigation discovered.
+
+        **APPROVE** to proceed to synthesis.
+        **DENY** to stop the investigation.
+
+  # ==========================================================================
+  # STAGE 5: Synthesis
+  # The lead investigator reads ALL wave artifacts and produces the final
+  # deliverable set — a context transfer package.
+  # ==========================================================================
+  - name: "synthesis"
+    steps:
+      - id: "run-synthesis"
+        type: "recipe"
+        recipe: "parallax-wave.yaml"
+        context:
+          wave_name: "synthesis"
+          topics: "{{topics}}"
+          investigation_dir: "{{paths.investigation_dir}}"
+          target_dir: "{{paths.target_dir}}"
+          wave_dir: "{{paths.investigation_dir}}/final"
+        output: "synthesis_result"
+        timeout: 7200
+
+      # Final summary
+      - id: "final-summary"
+        type: "bash"
+        command: |
+          echo "============================================"
+          echo "  PARALLAX DISCOVERY — INVESTIGATION COMPLETE"
+          echo "============================================"
+          echo ""
+          echo "  Target: {{target}}"
+          echo "  Workspace: {{paths.investigation_dir}}"
+          echo ""
+          echo "  Final deliverables:"
+          echo "    {{paths.investigation_dir}}/final/unified-understanding.md"
+          echo "    {{paths.investigation_dir}}/final/architecture-diagram.dot"
+          echo "    {{paths.investigation_dir}}/final/open-questions.md"
+          echo "    {{paths.investigation_dir}}/final/methodology-notes.md"
+          echo "    {{paths.investigation_dir}}/final/investigation-summary.md"
+          echo ""
+          echo "  Wave artifacts:"
+          echo "    {{paths.investigation_dir}}/wave-1-discovery/"
+          echo "    {{paths.investigation_dir}}/wave-2-verification/"
+          echo "    {{paths.investigation_dir}}/wave-3-adversarial/"
+          echo ""
+          echo "  Load the final/ directory for the investigation's"
+          echo "  full understanding without re-running the investigation."
+          echo ""
+          echo "============================================"
+        output: "investigation_complete"
+
+final_output: "investigation_complete"

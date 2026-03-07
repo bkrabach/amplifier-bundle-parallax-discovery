@@ -1,0 +1,420 @@
+# Parallax Wave — Single Investigation Wave Sub-Recipe
+# Dispatches agents for one wave of a Parallax Discovery investigation.
+#
+# Called by parallax-discovery.yaml for each wave. Can also run standalone.
+#
+# Wave types:
+#   - discovery:     Triplicate teams (code-tracer + behavior-observer + integration-mapper) per topic
+#   - verification:  Focused expert agents per discrepancy
+#   - adversarial:   Antagonist agents per challenge claim
+#   - synthesis:     Lead investigator produces final deliverables
+#
+# After agent dispatch, the lead-investigator reconciles findings (except synthesis).
+#
+# Usage (standalone):
+#   amplifier run "execute parallax-discovery:recipes/parallax-wave.yaml with wave_name='discovery' topics='[\"skills mechanism\", \"hooks mechanism\"]' target_dir='/path/to/target' investigation_dir='/path/to/.investigation' wave_dir='/path/to/.investigation/wave-1-discovery'"
+
+name: "parallax-wave"
+description: "Execute a single investigation wave — dispatches agents per topic, then reconciles findings"
+version: "1.0.0"
+author: "Parallax Discovery Bundle"
+tags: ["investigation", "parallax-discovery", "wave", "sub-recipe"]
+
+rate_limiting:
+  max_concurrent_llm: 5
+  min_delay_ms: 500
+
+context:
+  wave_name: ""         # Required: "discovery", "verification", "adversarial", "synthesis"
+  topics: []            # Required: list of topics/discrepancies/challenges to investigate
+  investigation_dir: "" # Required: root investigation workspace path
+  target_dir: ""        # Required: path to the system being investigated
+  wave_dir: ""          # Required: this wave's output directory
+
+steps:
+  # ---------------------------------------------------------------------------
+  # Step 1: Prepare wave — create directory structure, build topic manifest
+  #
+  # Parses the topics list (handles JSON, Python repr, or comma-separated),
+  # creates the appropriate directory tree for the wave type, and produces
+  # a structured topic_list for downstream foreach steps.
+  # ---------------------------------------------------------------------------
+  - id: "prepare-wave"
+    type: "bash"
+    command: |
+      python3 << 'PYEOF'
+      import json, re, os, ast
+
+      wave_name = "{{wave_name}}"
+      wave_dir = "{{wave_dir}}"
+      investigation_dir = "{{investigation_dir}}"
+
+      # Parse topics — handles JSON arrays, Python list reprs, or single strings
+      raw = """{{topics}}"""
+      try:
+          topics = json.loads(raw)
+      except (json.JSONDecodeError, TypeError):
+          try:
+              topics = ast.literal_eval(raw)
+          except:
+              topics = [t.strip().strip('"').strip("'") for t in raw.strip('[]').split(',') if t.strip()]
+      if not isinstance(topics, list):
+          topics = [str(topics)]
+
+      def slugify(s):
+          return re.sub(r'[^a-z0-9]+', '-', str(s).lower()).strip('-')
+
+      # Create wave base directories
+      if wave_name != "synthesis":
+          os.makedirs(os.path.join(wave_dir, "foreman-notes"), exist_ok=True)
+          os.makedirs(os.path.join(wave_dir, "lead-investigator-notes"), exist_ok=True)
+
+      topic_list = []
+      for name in topics:
+          slug = slugify(name)
+          topic_dir = os.path.join(wave_dir, slug)
+
+          if wave_name == "discovery":
+              for num, role in [(1, "code-tracer"), (2, "behavior-observer"), (3, "integration-mapper")]:
+                  os.makedirs(os.path.join(topic_dir, "agent-%d-%s" % (num, role)), exist_ok=True)
+          elif wave_name == "adversarial":
+              os.makedirs(os.path.join(topic_dir, "test-scripts"), exist_ok=True)
+              os.makedirs(os.path.join(topic_dir, "execution-output"), exist_ok=True)
+          elif wave_name == "synthesis":
+              topic_dir = os.path.join(investigation_dir, "final")
+              os.makedirs(topic_dir, exist_ok=True)
+          else:  # verification
+              os.makedirs(topic_dir, exist_ok=True)
+
+          topic_list.append({"name": name, "slug": slug, "dir": topic_dir})
+
+      print(json.dumps(topic_list))
+      PYEOF
+    output: "topic_list"
+    parse_json: true
+
+  # ===========================================================================
+  # DISCOVERY WAVE — Triplicate teams: 3 agents × N topics
+  #
+  # Three sequential foreach loops, each running all topics in parallel.
+  # Code tracers → behavior observers → integration mappers.
+  # Each agent writes to its own isolated subdirectory.
+  # ===========================================================================
+
+  # --- Code Tracers (HOW) — parallel across all topics ---
+  - id: "discovery-code-tracers"
+    condition: "{{wave_name}} == 'discovery'"
+    foreach: "{{topic_list}}"
+    as: "topic"
+    parallel: true
+    agent: "parallax-discovery:code-tracer"
+    prompt: |
+      ## Investigation Assignment
+
+      You are **agent-1-code-tracer** for team "{{topic.slug}}" in a Parallax Discovery investigation.
+
+      **Topic:** {{topic.name}}
+      **Target system:** {{target_dir}}
+      **Your artifact directory:** {{topic.dir}}/agent-1-code-tracer/
+
+      Investigate HOW "{{topic.name}}" works at the code level in the system at {{target_dir}}.
+
+      ### Your Focus
+      - Trace actual execution paths through the codebase
+      - Use LSP for semantic navigation (goToDefinition, findReferences, hover, incomingCalls)
+      - Cite exact file:line evidence for every claim
+      - Follow function calls, conditionals, and error paths through the implementation
+
+      ### Required Artifacts
+      Write ALL of these to {{topic.dir}}/agent-1-code-tracer/:
+      - **findings.md** — Main analysis with code-level narrative of how the mechanism works
+      - **evidence.md** — File:line citations for every claim
+      - **diagram.dot** — Valid GraphViz DOT diagram of execution flow or architecture
+      - **unknowns.md** — What you couldn't determine and why
+
+      ### Rules
+      - Write to YOUR directory only. Never read other agents' output.
+      - Your perspective must be genuinely independent — formed from primary sources only.
+      - Every claim needs a file:line citation. A claim without evidence is an assumption.
+      - Use LSP first, grep second. LSP gives semantic understanding; grep gives text matches.
+    collect: "code_tracer_results"
+    timeout: 1800
+
+  # --- Behavior Observers (WHAT) — parallel across all topics ---
+  - id: "discovery-behavior-observers"
+    condition: "{{wave_name}} == 'discovery'"
+    foreach: "{{topic_list}}"
+    as: "topic"
+    parallel: true
+    agent: "parallax-discovery:behavior-observer"
+    prompt: |
+      ## Investigation Assignment
+
+      You are **agent-2-behavior-observer** for team "{{topic.slug}}" in a Parallax Discovery investigation.
+
+      **Topic:** {{topic.name}}
+      **Target system:** {{target_dir}}
+      **Your artifact directory:** {{topic.dir}}/agent-2-behavior-observer/
+
+      Investigate WHAT "{{topic.name}}" actually looks like in practice in the system at {{target_dir}}.
+
+      ### Your Focus
+      - Examine 10+ real instances of the mechanism in practice
+      - Catalog structure, patterns, and anti-patterns from actual usage
+      - Quantify — count instances, measure sizes, categorize types
+      - Distinguish what actually exists from what documentation claims should exist
+
+      ### Required Artifacts
+      Write ALL of these to {{topic.dir}}/agent-2-behavior-observer/:
+      - **findings.md** — Main analysis with behavioral observations
+      - **catalog.md** — Structured inventory of all instances examined
+      - **patterns.md** — Cross-cutting patterns and anti-patterns observed
+      - **diagram.dot** — Valid GraphViz DOT diagram of relationships or taxonomy
+      - **unknowns.md** — What you couldn't determine and why
+
+      ### Rules
+      - Write to YOUR directory only. Never read other agents' output.
+      - Your perspective must be genuinely independent.
+      - Examine MANY real instances (10+ minimum) — not just documentation or examples.
+      - Quantify your observations. "Most" is not evidence. "7 out of 12 (58%)" is evidence.
+    collect: "behavior_observer_results"
+    timeout: 1800
+
+  # --- Integration Mappers (WHERE/WHY) — parallel across all topics ---
+  - id: "discovery-integration-mappers"
+    condition: "{{wave_name}} == 'discovery'"
+    foreach: "{{topic_list}}"
+    as: "topic"
+    parallel: true
+    agent: "parallax-discovery:integration-mapper"
+    prompt: |
+      ## Investigation Assignment
+
+      You are **agent-3-integration-mapper** for team "{{topic.slug}}" in a Parallax Discovery investigation.
+
+      **Topic:** {{topic.name}}
+      **Target system:** {{target_dir}}
+      **Your artifact directory:** {{topic.dir}}/agent-3-integration-mapper/
+
+      Investigate WHERE "{{topic.name}}" connects to other mechanisms and WHY those connections matter, in the system at {{target_dir}}.
+
+      ### Your Focus
+      - Map how this mechanism integrates across subsystem boundaries
+      - For every mechanism touchpoint, ask: "How does this compose with other mechanisms?"
+      - Find cross-cutting concerns, composition effects, and emergent behavior
+      - Look at the spaces BETWEEN mechanisms, not just within them
+
+      ### Required Artifacts
+      Write ALL of these to {{topic.dir}}/agent-3-integration-mapper/:
+      - **integration-map.md** — Comprehensive cross-boundary analysis
+      - **diagram.dot** — Valid GraphViz DOT diagram of integration points and data flow
+      - **unknowns.md** — What you couldn't determine and why
+
+      ### Rules
+      - Write to YOUR directory only. Never read other agents' output.
+      - Your perspective must be genuinely independent.
+      - Focus on BOUNDARIES, not internals. The other agents handle internals.
+      - Every integration point should note: what crosses, which direction, what gets transformed.
+    collect: "integration_mapper_results"
+    timeout: 1800
+
+  # ===========================================================================
+  # VERIFICATION WAVE — Focused experts per discrepancy
+  #
+  # Single code-tracer per discrepancy/unknown. Code-level evidence required.
+  # ===========================================================================
+
+  - id: "verification-experts"
+    condition: "{{wave_name}} == 'verification'"
+    foreach: "{{topic_list}}"
+    as: "topic"
+    parallel: true
+    agent: "parallax-discovery:code-tracer"
+    prompt: |
+      ## Verification Assignment
+
+      You are a focused verification expert resolving a specific discrepancy or unknown from Wave 1.
+
+      **Discrepancy/Unknown:** {{topic.name}}
+      **Target system:** {{target_dir}}
+      **Your artifact directory:** {{topic.dir}}/
+
+      ### Your Mission
+      Resolve this with DEFINITIVE code-level evidence. Every claim must include file:line citations.
+
+      The previous wave identified this as a point where investigators disagreed or
+      couldn't determine the answer. Your job is to settle it with evidence, not opinion.
+
+      ### Evidence Standard
+      - Every resolution MUST include file:line citations
+      - "I read the code and it looks like X" is NOT evidence
+      - "file.py:42 shows X because [specific logic]" IS evidence
+      - If you cannot resolve definitively, say so — mark as UNRESOLVED with explanation
+
+      ### Required Artifacts
+      Write to {{topic.dir}}/:
+      - **findings.md** — Your analysis with verdict: RESOLVED, PARTIALLY RESOLVED, or UNRESOLVED
+      - **evidence.md** — File:line citations supporting every claim in your verdict
+
+      ### Rules
+      - Produce evidence, not opinions. Cite exact file paths and line numbers.
+      - If code alone cannot settle it, document what additional evidence would be needed.
+    collect: "verification_results"
+    timeout: 1800
+
+  # ===========================================================================
+  # ADVERSARIAL WAVE — Antagonist agents per challenge
+  #
+  # Antagonist agents challenge claims with execution-based evidence.
+  # They write test scripts, run actual code, and capture output.
+  # ===========================================================================
+
+  - id: "adversarial-challenges"
+    condition: "{{wave_name}} == 'adversarial'"
+    foreach: "{{topic_list}}"
+    as: "topic"
+    parallel: true
+    agent: "parallax-discovery:antagonist"
+    prompt: |
+      ## Adversarial Challenge
+
+      You are an antagonist agent challenging a specific claim from the consolidated investigation findings.
+
+      **Claim to challenge:** {{topic.name}}
+      **Target system:** {{target_dir}}
+      **Your artifact directory:** {{topic.dir}}/
+
+      ### Your Mission
+      DISPROVE this claim. Design tests that could falsify it. Run actual code. Capture execution
+      output as evidence.
+
+      Frame your investigation as: "Find cases where this claim is NOT true."
+
+      ### Execution Requirements
+      1. Identify at least 3 ways this claim could be wrong
+      2. Write test scripts to {{topic.dir}}/test-scripts/ that would detect each failure mode
+      3. RUN the test scripts and capture ALL output to {{topic.dir}}/execution-output/
+      4. Determine your verdict based on execution evidence
+
+      ### Required Artifacts
+      Write to {{topic.dir}}/:
+      - **findings.md** — Analysis with verdict: CONFIRMED, REFUTED, PARTIALLY REFUTED, or CORRECTED
+      - **test-scripts/** — All test scripts you wrote (self-contained, documented)
+      - **execution-output/** — Raw captured output from every test run
+
+      ### Evidence Hierarchy
+      - ✅ "Ran test_x.py, output shows Y" — execution evidence (this is what YOU produce)
+      - ❌ "The code at line 42 shows Y" — code tracing (not your job)
+
+      ### Rules
+      - You receive NO prior findings. Investigate from scratch with adversarial intent.
+      - RUN code, don't just read it. Your value is execution-based evidence.
+      - If the claim survives your challenge, that's valuable — it's now execution-verified.
+      - Challenge quantitative claims especially hard — measure actual numbers.
+    collect: "adversarial_results"
+    timeout: 2400
+
+  # ===========================================================================
+  # SYNTHESIS — Lead investigator produces final deliverables
+  # ===========================================================================
+
+  - id: "synthesis-deliverables"
+    condition: "{{wave_name}} == 'synthesis'"
+    agent: "parallax-discovery:lead-investigator"
+    prompt: |
+      ## Synthesis Assignment
+
+      Produce the final deliverable set for this Parallax Discovery investigation.
+
+      **Investigation workspace:** {{investigation_dir}}
+      **Target system:** {{target_dir}}
+      **Output directory:** {{investigation_dir}}/final/
+
+      ### Your Mission
+      Read ALL artifacts from ALL previous waves and produce a coherent, transferable
+      knowledge package.
+
+      ### Steps
+      1. List everything under {{investigation_dir}}/ — all wave directories and their contents
+      2. Read ALL agent artifacts, reconciliation documents, and verification/adversarial results
+      3. Determine the final state of every claim: confirmed, refuted, corrected, or still unknown
+      4. Produce the deliverable set
+
+      ### Required Deliverables
+      Write ALL of these to {{investigation_dir}}/final/:
+
+      - **unified-understanding.md** — What we now KNOW, organized by topic, with confidence levels:
+        - 🟢 CONFIRMED — survived adversarial testing with execution evidence
+        - 🟡 VERIFIED — resolved with code-level evidence in verification wave
+        - 🟠 CONSENSUS — all discovery agents agreed, not independently verified
+        - 🔴 UNRESOLVED — still contested or unknown
+
+      - **architecture-diagram.dot** — Consolidated GraphViz diagram showing the complete picture,
+        synthesized from all individual agent diagrams across all waves
+
+      - **open-questions.md** — What remains unknown after all waves, prioritized for future
+        investigation. Include: what additional evidence would be needed, recommended approach.
+
+      - **methodology-notes.md** — What worked and didn't in this investigation (meta-learning).
+        Which agent roles produced the most value? Which discrepancies were most productive?
+        What did the adversarial wave reveal that earlier waves couldn't?
+
+      - **investigation-summary.md** — Executive summary (1-2 pages) suitable for someone who
+        needs the conclusions without reading the full investigation.
+
+      ### Context Transfer
+      The synthesis output serves as a CONTEXT TRANSFER PACKAGE — any future session that loads
+      these files gains the investigation's full understanding without re-running it. Keep
+      individual files focused and under reasonable token limits. Include cross-references.
+    output: "synthesis_result"
+    timeout: 3600
+
+  # ===========================================================================
+  # RECONCILIATION — Lead investigator synthesizes wave findings
+  # (Runs after discovery, verification, and adversarial — NOT after synthesis)
+  # ===========================================================================
+
+  - id: "reconciliation"
+    condition: "{{wave_name}} != 'synthesis'"
+    agent: "parallax-discovery:lead-investigator"
+    prompt: |
+      ## Wave Reconciliation
+
+      Wave "{{wave_name}}" is complete. All agent artifacts have been written to {{wave_dir}}/.
+
+      **Your mission:** Read ALL findings from ALL agents in this wave and produce the
+      reconciliation document.
+
+      ### Steps
+      1. List all subdirectories and files under {{wave_dir}}/
+      2. Read EVERY artifact from EVERY agent — findings, evidence, unknowns, diagrams,
+         catalogs, patterns, integration maps
+      3. Build the unified understanding — what do agents agree on?
+      4. Catalog discrepancies — where do agents disagree? Assign IDs (D-01, D-02, ...),
+         assess priority
+      5. Consolidate unknowns — which persist, which are answered by other agents?
+      6. Identify cross-cutting insights — what emerges from looking across all agents?
+      7. Formulate concrete recommendations for the next wave
+
+      ### Discrepancy Format
+      For each discrepancy:
+      - **ID:** D-XX
+      - **Description:** What the disagreement is about
+      - **Agent A claims:** [specific reference to agent artifact and location]
+      - **Agent B claims:** [specific reference to agent artifact and location]
+      - **Priority:** HIGH (affects design decisions) / MEDIUM (important) / LOW (nice to know)
+      - **Recommended resolution:** Which agent type, what evidence standard
+
+      ### Required Artifacts
+      Write to {{wave_dir}}/foreman-notes/:
+      - **reconciliation.md** — Unified understanding, discrepancy list, consolidated unknowns,
+        cross-cutting insights, and recommendations for the next wave
+
+      Write to {{wave_dir}}/lead-investigator-notes/:
+      - **process-notes.md** — Your reasoning, observations, and methodology notes
+
+      ### Cardinal Rule
+      NEVER reconcile discrepancies by fiat. When agents disagree, the disagreement is information.
+      Mark it for investigation — don't pick the "more plausible" answer.
+    output: "reconciliation_result"
+    timeout: 2400
