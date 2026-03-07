@@ -62,7 +62,7 @@ tools:
     source: git+https://github.com/microsoft/amplifier-module-tool-skills@main
     config:
       skills:
-        - "@parallax-discovery:skills"
+        - "git+https://github.com/bkrabach/amplifier-bundle-parallax-discovery@main#subdirectory=skills"
 
 agents:
   include:
