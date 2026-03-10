@@ -148,6 +148,7 @@ stages:
 
     # APPROVAL GATE 1: User reviews discovery findings and steers Wave 2
     approval:
+      required: true
       prompt: |
         ## Wave 1: Discovery Complete
 
@@ -224,6 +225,7 @@ stages:
 
     # APPROVAL GATE 2: User reviews verification results and steers Wave 3
     approval:
+      required: true
       prompt: |
         ## Wave 2: Verification Complete
 
@@ -300,6 +302,7 @@ stages:
 
     # APPROVAL GATE 3: User reviews adversarial results before synthesis
     approval:
+      required: true
       prompt: |
         ## Wave 3: Adversarial Testing Complete
 
