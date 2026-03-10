@@ -62,7 +62,8 @@ steps:
           topics = [str(topics)]
 
       def slugify(s):
-          return re.sub(r'[^a-z0-9]+', '-', str(s).lower()).strip('-')
+          slug = re.sub(r'[^a-z0-9]+', '-', str(s).lower()).strip('-')
+          return slug[:80].rstrip('-')  # Filesystem limit: 255 chars, but keep short for readability
 
       # Create wave base directories
       if wave_name != "synthesis":
