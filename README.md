@@ -26,14 +26,14 @@ Add the bundle to your Amplifier configuration:
 
 ```yaml
 includes:
-  - bundle: git+https://github.com/microsoft/amplifier-bundle-parallax-discovery@main
+  - bundle: git+https://github.com/bkrabach/amplifier-bundle-parallax-discovery@main
 ```
 
 Or compose just the behavior onto an existing bundle:
 
 ```yaml
 includes:
-  - behavior: git+https://github.com/microsoft/amplifier-bundle-parallax-discovery@main#subdirectory=behaviors/parallax-discovery.yaml
+  - behavior: git+https://github.com/bkrabach/amplifier-bundle-parallax-discovery@main#subdirectory=behaviors/parallax-discovery.yaml
 ```
 
 ### 2. Activate discovery mode
