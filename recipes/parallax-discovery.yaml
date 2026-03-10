@@ -136,7 +136,7 @@ stages:
     steps:
       - id: "run-discovery"
         type: "recipe"
-        recipe: "parallax-wave.yaml"
+        recipe: "@parallax-discovery:recipes/parallax-wave.yaml"
         context:
           wave_name: "discovery"
           topics: "{{topics}}"
@@ -213,7 +213,7 @@ stages:
       # Run verification wave
       - id: "run-verification"
         type: "recipe"
-        recipe: "parallax-wave.yaml"
+        recipe: "@parallax-discovery:recipes/parallax-wave.yaml"
         context:
           wave_name: "verification"
           topics: "{{verification_topics}}"
@@ -290,7 +290,7 @@ stages:
       # Run adversarial wave
       - id: "run-adversarial"
         type: "recipe"
-        recipe: "parallax-wave.yaml"
+        recipe: "@parallax-discovery:recipes/parallax-wave.yaml"
         context:
           wave_name: "adversarial"
           topics: "{{adversarial_topics}}"
@@ -332,7 +332,7 @@ stages:
     steps:
       - id: "run-synthesis"
         type: "recipe"
-        recipe: "parallax-wave.yaml"
+        recipe: "@parallax-discovery:recipes/parallax-wave.yaml"
         context:
           wave_name: "synthesis"
           topics: "{{topics}}"
