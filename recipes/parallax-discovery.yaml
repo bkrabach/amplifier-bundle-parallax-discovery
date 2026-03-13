@@ -74,7 +74,7 @@ stages:
           mkdir -p "${INV}/wave-3-adversarial"
           mkdir -p "${INV}/final"
 
-          cat > "${INV}/manifest.md" << EOF
+          cat > "${INV}/manifest.md" << MANIFEST_END
           # Parallax Discovery Investigation
 
           **Target:** {{target}}
@@ -86,7 +86,7 @@ stages:
           - wave-2-verification/
           - wave-3-adversarial/
           - final/
-          EOF
+          MANIFEST_END
 
           echo "Investigation workspace created at ${INV}"
         output: "workspace_result"
@@ -117,12 +117,12 @@ stages:
           echo "  PARALLAX DISCOVERY — INVESTIGATION READY"
           echo "============================================"
           echo ""
-          echo "  Target:      {{target}}"
+          printf '  Target:      %s\n' '{{target}}'
           echo "  Target Dir:  {{paths.target_dir}}"
           echo "  Workspace:   {{paths.investigation_dir}}"
-          echo "  Topics:      {{topics}}"
+          printf '  Topics:      %s\n' '{{topics}}'
           echo ""
-          echo "  {{target_status}}"
+          printf '  %s\n' '{{target_status}}'
           echo ""
           echo "============================================"
         output: "setup_summary"
