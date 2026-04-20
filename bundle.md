@@ -8,9 +8,9 @@ bundle:
     progressive waves of increasing rigor, and execution-based evidence to
     build understanding that no single investigator could achieve alone.
 
-  includes:
-    - bundle: foundation
-    - behavior: ./behaviors/parallax-discovery.yaml
+includes:
+  - bundle: foundation
+  - bundle: parallax-discovery:behaviors/parallax-discovery
 ---
 
 # Parallax Discovery
