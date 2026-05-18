@@ -1,7 +1,7 @@
 ---
 bundle:
   name: parallax-discovery
-  version: 0.2.0
+  version: 0.2.1
   description: |
     Multi-agent, multi-pass deep investigation methodology for achieving true
     understanding of complex systems. Uses independent agent perspectives,
