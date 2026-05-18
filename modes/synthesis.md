@@ -58,3 +58,6 @@ This is the terminal mode of the Parallax Discovery workflow. When the deliverab
 ```
 mode(operation="clear")
 ```
+---
+
+@parallax-discovery:context/methodology.md

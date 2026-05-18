@@ -1,7 +1,7 @@
 ---
 bundle:
   name: parallax-discovery
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Multi-agent, multi-pass deep investigation methodology for achieving true
     understanding of complex systems. Uses independent agent perspectives,
@@ -83,4 +83,7 @@ Parallax Discovery is expensive — it dispatches many agents across multiple
 waves. Use it when the cost of misunderstanding exceeds the cost of thorough
 investigation.
 
-@parallax-discovery:context/methodology.md
+<!-- The full methodology (methodology.md) is mode-gated and loads when any wave mode
+     (/discovery, /verification, /adversarial, /synthesis) is active. The workflow
+     overview above tells the LLM how to enter the pipeline via /discovery. -->
+
