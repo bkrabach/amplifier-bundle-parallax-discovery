@@ -79,5 +79,8 @@ agents:
 # pattern), not in every root session.
 context:
   include:
-    - parallax-discovery:context/methodology.md
+    # Cross-bundle modes runtime guidance.
     - modes:context/modes-instructions.md
+    # Mode-gated (loaded by each wave mode body via @-mention when active):
+    #   - parallax-discovery:context/methodology.md
+    #     Loaded by: discovery, verification, adversarial, synthesis
