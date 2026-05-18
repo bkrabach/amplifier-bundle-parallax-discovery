@@ -65,3 +65,6 @@ If any of these conditions are not met, do not transition. Complete the missing 
 ```
 mode(operation="set", name="adversarial")
 ```
+---
+
+@parallax-discovery:context/methodology.md
